@@ -13,6 +13,8 @@
 const SPAN = 100000;
 const LEFT_OUT = /^(front matter|cover|title page|half[- ]title|contents|table of contents|copyright|dedication|epigraph|also by|other books|praise for|about the (author|publisher)|acknowledg|index|bibliography)\b/i;
 const MIN_WORDS = 30;
+// longer included chapters are split into parts when the book is opened
+const MAX_WORDS = 2500;
 // "* * *", "#", "~~~", "—": a scene break, a natural place to split
 const SCENE_BREAK = /^[\s*#~•·◆◇✦❖⁂—–-]{1,20}$/u;
 
@@ -61,7 +63,58 @@ export function initialEntries(book) {
     entries.unshift(makeEntry({ title: 'Front matter', key: first.key }));
   }
   applyDefaults(book, entries, entries);
-  return { entries, source };
+  return { entries: splitLong(book, entries), source };
+}
+
+/** Included chapters over MAX_WORDS split into the fewest parts that fit, as n.1, n.2, ... */
+function splitLong(book, entries) {
+  let next = entries;
+  for (const chapter of computeChapters(book, entries)) {
+    if (!chapter.entry.include || chapter.words <= MAX_WORDS) continue;
+    for (const at of cutPoints(chapter.blocks)) next = splitAt(next, chapter.entry.id, chapter.blocks[at].key);
+  }
+  return next;
+}
+
+/**
+ * Block indexes to cut at so every part is at most MAX_WORDS, parts about equal,
+ * each cut pulled to a nearby heading or scene break when there is one.
+ */
+function cutPoints(blocks) {
+  const words = blocks.map((b) => b.text.match(/\S+/g)?.length || 0);
+  // before[i]: words in blocks 0..i-1
+  const before = [0];
+  for (const w of words) before.push(before[before.length - 1] + w);
+  const total = before[blocks.length];
+  let parts = Math.ceil(total / MAX_WORDS);
+  const slack = (total / parts) * 0.15;
+  const cuts = [];
+  let start = 0;
+  for (; parts > 1; parts--) {
+    const base = before[start];
+    const target = (total - base) / parts;
+    // this part fits, and what is left still fits in the parts after it
+    const low = Math.max(target - slack, total - base - MAX_WORDS * (parts - 1));
+    const high = Math.min(target + slack, MAX_WORDS);
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = start + 1; i < blocks.length; i++) {
+      const size = before[i] - base;
+      if (size > high && best != null) break;
+      const fits = size >= low && size <= high;
+      const natural = blocks[i].kind === 'h' || isSceneBreak(blocks[i - 1]);
+      // anything that fits beats anything that doesn't; a natural break beats a plain one
+      const score = Math.abs(size - target) / slack - (fits ? 10 : 0) - (fits && natural ? 2 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    if (best == null) break;
+    cuts.push(best);
+    start = best;
+  }
+  return cuts;
 }
 
 /**
