@@ -13,7 +13,7 @@
  *
  * Not detected: images, tables, footnotes, block quotes.
  */
-import { dropLeading, normalizeRuns, runsText, withoutMarks } from '../runs.js';
+import { dropLeading, normalizeRuns, runsText, withoutMarks, withoutNoteMarkers } from '../runs.js';
 
 export const PAGE_SPAN = 100000;
 const SECTION_PAGES = 10; // the last-resort split, when there's no outline or headings
@@ -314,7 +314,7 @@ function buildBlocks(pages, bodySize) {
 
   return blocks
     .map(({ kind, runs: raw, size, page, key, list, listId }) => {
-      const runs = normalizeRuns(raw.map((r) => ({ ...r, text: r.text.replace(/­/g, '') })));
+      const runs = withoutNoteMarkers(normalizeRuns(raw.map((r) => ({ ...r, text: r.text.replace(/­/g, '') }))));
       const text = runsText(runs);
       // a long run of large type is an intro paragraph, not a heading
       const heading = kind === 'h' && text.length <= 200;

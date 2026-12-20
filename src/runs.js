@@ -40,6 +40,25 @@ export function normalizeRuns(runs) {
 
 export const runsText = (runs) => runs.map((r) => r.text).join('');
 
+// "anxious.[10]", "iPhone).[11]": a bracketed number stuck to the text before it is a
+// note reference; one after a space ("see [3]") may be part of the text and stays
+const NOTE_MARKER = /(?<=[^\s[])\[\d{1,3}\]/gu;
+
+/** Drops footnote reference markers, even when one spans runs. */
+export function withoutNoteMarkers(runs) {
+  const text = runsText(runs);
+  const drop = new Set();
+  for (const m of text.matchAll(NOTE_MARKER)) for (let i = 0; i < m[0].length; i++) drop.add(m.index + i);
+  if (!drop.size) return runs;
+  let at = 0;
+  const out = runs.map((run) => {
+    const kept = run.text.split('').filter((_, i) => !drop.has(at + i)).join('');
+    at += run.text.length;
+    return { ...run, text: kept };
+  });
+  return normalizeRuns(out.filter((r) => r.text));
+}
+
 /** Drops a mark from every run (a heading's own weight, or a whole book set in italic). */
 export const withoutMarks = (runs, ...marks) =>
   normalizeRuns(runs.map((r) => ({ ...r, ...Object.fromEntries(marks.map((m) => [m, false])) })));

@@ -12,7 +12,7 @@
  * tables, links, footnote markers.
  */
 import { strFromU8, unzipSync } from 'fflate';
-import { LINE_BREAK, normalizeRuns, runsText, withoutMarks } from '../runs.js';
+import { LINE_BREAK, normalizeRuns, runsText, withoutMarks, withoutNoteMarkers } from '../runs.js';
 
 export const ITEM_SPAN = 100000;
 
@@ -159,7 +159,7 @@ function readBody(body, css) {
   let lastQuoteId = 0;
 
   const emit = (block, nodes) => {
-    const runs = normalizeRuns(block.runs);
+    const runs = withoutNoteMarkers(normalizeRuns(block.runs));
     const text = runsText(runs);
     if (!text) return;
     for (const id of pending) ids.set(id, blocks.length);
@@ -264,10 +264,11 @@ function inlineRuns(nodes, base, css) {
   return runs;
 }
 
-/** Footnote references ("¹", <a epub:type="noteref">) would glue numbers onto words. */
+/** Footnote references ("¹", "[10]", <a epub:type="noteref">) would glue numbers onto words. */
 function isNoteMarker(node) {
   if (/\bnoteref\b/.test(node.getAttribute('epub:type') || '')) return true;
-  return nameOf(node) === 'sup' && /^[\s\d*†‡§]+$/.test(node.textContent || '');
+  if (node.getAttribute('role') === 'doc-noteref') return true;
+  return nameOf(node) === 'sup' && /^[\s\d*†‡§[\]]+$/.test(node.textContent || '');
 }
 
 /** Bold / italic an element sets itself: its tag, its classes, its style attribute. */
